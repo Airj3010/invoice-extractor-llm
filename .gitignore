@@ -1,0 +1,5 @@
+.env
+.venv/
+__pycache__/
+results.json
+line_items.csv

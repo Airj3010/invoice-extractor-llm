@@ -1,0 +1,37 @@
+{
+  "invoice_number": "NPS-2026-0147",
+  "invoice_date": "2026-11-18",
+  "due_date": "2026-12-18",
+  "currency": "USD",
+  "vendor": "Northwind Pixel Studio",
+  "customer": "Tidewater Coffee Co.",
+  "line_items": [
+    {
+      "description": "Website redesign - design phase",
+      "quantity": 1,
+      "unit_price": 2400.0,
+      "amount": 2400.0
+    },
+    {
+      "description": "Frontend development (hours)",
+      "quantity": 32,
+      "unit_price": 85.0,
+      "amount": 2720.0
+    },
+    {
+      "description": "Stock photo license",
+      "quantity": 5,
+      "unit_price": 19.99,
+      "amount": 99.95
+    },
+    {
+      "description": "Hosting setup",
+      "quantity": 1,
+      "unit_price": 150.0,
+      "amount": 150.0
+    }
+  ],
+  "subtotal": 5369.95,
+  "tax": 429.6,
+  "total": 5799.55
+}
