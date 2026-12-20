@@ -1,0 +1,12 @@
+.env
+.git
+.venv
+.cache
+.data
+__pycache__
+*.pyc
+results.json
+line_items.csv
+samples
+evals
+test_*.py

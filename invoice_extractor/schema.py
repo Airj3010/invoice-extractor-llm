@@ -6,7 +6,7 @@ so every field here is something the LLM fills in from the document.
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -43,3 +43,31 @@ class Invoice(BaseModel):
     notes: Optional[str] = Field(
         None, description="Anything unclear, illegible or ambiguous in the document"
     )
+
+
+class DocumentReview(BaseModel):
+    """The model's own look at whether the document seems generated or tampered with."""
+
+    concerns: List[str] = Field(
+        description=(
+            "Specific visual or content oddities suggesting the document may be AI-generated "
+            "or edited: garbled or nonsensical text, warped or melted characters, mixed fonts "
+            "or misaligned digits inside one field, distorted logos, misspelled company names, "
+            "impossible addresses or phone numbers, numbers that look pasted in. Empty list if "
+            "none. Normal scan or photo artifacts (blur, skew, shadows, stamps, handwriting, "
+            "low resolution) are NOT concerns."
+        )
+    )
+    verdict: Literal["no_concerns", "some_concerns", "likely_fabricated"] = Field(
+        description=(
+            "Overall impression. Be conservative: most real invoices are 'no_concerns'. Use "
+            "'likely_fabricated' only for clear, specific evidence."
+        )
+    )
+
+
+class ModelOutput(BaseModel):
+    """What the model returns: the extracted invoice plus its review of the document."""
+
+    invoice: Invoice
+    document_review: DocumentReview

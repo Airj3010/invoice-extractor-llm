@@ -88,3 +88,19 @@ expected = {
 }
 (out / "sample_invoice.expected.json").write_text(json.dumps(expected, indent=2))
 print(f"Wrote samples/sample_invoice.png (total ${total:,.2f})")
+
+# The same picture, but with the metadata an AI image generator attaches to its output
+# (IPTC "digital source type" = trainedAlgorithmicMedia, in XMP). Used to demo and test
+# the "possible fake" check. It has no .expected.json, so the eval script skips it.
+from PIL import PngImagePlugin
+
+XMP = (
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    '<rdf:Description xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" '
+    'Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/>'
+    "</rdf:RDF></x:xmpmeta>"
+)
+meta = PngImagePlugin.PngInfo()
+meta.add_itxt("XML:com.adobe.xmp", XMP)
+img.save(out / "sample_invoice_ai_tagged.png", pnginfo=meta)
+print("Wrote samples/sample_invoice_ai_tagged.png (same invoice, metadata marks it as AI-generated)")

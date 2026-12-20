@@ -1,68 +1,78 @@
-# Invoice extractor (free, Google Gemini)
+# Invoice extractor (Google Gemini vision)
 
-Turns invoice images and PDFs into validated, structured JSON using Google Gemini's
-vision model on the **free tier** (`gemini-3.5-flash-lite` by default).
+Turns invoice images and PDFs into validated, structured data using Google Gemini's
+vision model (`gemini-3.5-flash-lite` by default). Use it as a **website** (upload
+invoices, download CSV/JSON) or as a **command-line tool** for folders of invoices.
 
 ```
-invoice.png / invoice.pdf ──► Gemini (vision + JSON schema) ──► Invoice (Pydantic) ──► arithmetic checks ──► JSON / CSV
+upload / folder ──► file-type check ──► cache lookup ──► Gemini (vision + JSON schema)
+                                              │                     │
+                                              ▼                     ▼
+                                       cached result        Invoice (Pydantic) ──► arithmetic checks ──► JSON / CSV
 ```
 
-> **Privacy note:** on the free tier, Google may use what you send to improve its
-> products. Use sample or non-sensitive invoices, or switch to a paid key for real
-> business documents.
+## Features
 
-## How it works
-
-1. **Input** – PDFs and images (PNG, JPG, WEBP, HEIC) are sent inline. Images over 15 MB
-   are re-encoded with Pillow to fit the request limit.
-2. **Extraction** – the request sets `response_json_schema` from the schema in
-   `invoice_extractor/schema.py`, so Gemini replies with JSON in exactly that shape; it
-   is then validated into a typed `Invoice` object.
-3. **Validation** – `validate()` checks `qty × unit_price = amount`, line items sum to
-   the subtotal, and `subtotal + tax + shipping − discount = total`. A mismatch usually
-   means a misread digit, so it's reported as a warning for human review.
-4. **Rate limits** – the free tier allows a limited number of requests per minute and
-   per day; 429 and 5xx errors are retried automatically with backoff.
+- **Structured output** – Gemini must reply in the JSON schema from
+  `invoice_extractor/schema.py`; replies are validated into a typed `Invoice`.
+- **Arithmetic checks** – flags line items that don't add up, a subtotal that doesn't
+  match the items, or a total that doesn't match subtotal + tax + shipping − discount.
+- **Fake / AI-made invoice check** – every result gets a risk level (low / needs review /
+  high) built from three independent signals: the file's metadata (IPTC "AI-generated"
+  markers, C2PA Content Credentials, AI generator names in PDF/EXIF/PNG/XMP fields), facts
+  that don't fit together (impossible dates, totals that don't add up), and the vision
+  model's own review of the page. These are warning signs, not proof: no tool can reliably
+  prove an image was made by AI. `samples/sample_invoice_ai_tagged.png` demonstrates a
+  flagged file.
+- **"Extracted by AI" label** – every result, JSON download and CSV row says it was
+  extracted by AI (and which model), so nobody mistakes it for verified data.
+- **Parallel processing** – several invoices at once, with a cap on concurrent model
+  calls and automatic retry with backoff on rate limits.
+- **Caching by file fingerprint** – the same file is never processed twice (SHA-256 of
+  the content + model + schema version).
+- **Web app safeguards** – per-visitor hourly limit, a global daily cap on model calls
+  (protects your bill), upload size limits, file types checked by content not name,
+  uploads never stored, strict security headers, CSV formula-injection protection.
+- **Accuracy evaluation** – score the extractor field by field against invoices with
+  known answers.
 
 ## Setup
-
-1. Get a free API key at <https://aistudio.google.com/apikey> (sign in with a Google
-   account → **Create API key**). No credit card needed.
-2. Install:
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-3. Put the key in a `.env` file in this folder (it's loaded automatically and is
-   git-ignored):
+Get a Gemini API key at <https://aistudio.google.com/apikey> and put it in a `.env`
+file in this folder (git-ignored, loaded automatically):
 
 ```
 GEMINI_API_KEY=your-key-here
 ```
 
-Or set it in the terminal instead (current terminal only):
+> **Free tier:** Google may use what you send on the free tier to improve its
+> products, and rate limits are low. Fine for testing with sample invoices; use a
+> paid key for real documents or a public site (see `DEPLOY.md`).
+
+## Run the website locally
 
 ```powershell
-$env:GEMINI_API_KEY = "your-key-here"
+.venv\Scripts\python -m uvicorn web.app:app --reload
 ```
 
-Or permanently (then open a new terminal):
+Open <http://127.0.0.1:8000>, drop in invoices, then download the results as CSV or
+JSON. Settings (limits, cache, model) are environment variables, listed in `DEPLOY.md`.
 
-```powershell
-setx GEMINI_API_KEY "your-key-here"
-```
-
-## Usage
+## Command line
 
 ```powershell
 .venv\Scripts\python make_sample.py                                 # creates samples/sample_invoice.png
 .venv\Scripts\python -m invoice_extractor samples/sample_invoice.png
-.venv\Scripts\python -m invoice_extractor samples/ --out results.json --csv line_items.csv
+.venv\Scripts\python -m invoice_extractor "C:\path\to\invoices" --out results.json --csv line_items.csv
 ```
 
-Compare the output for the sample to `samples/sample_invoice.expected.json`.
+Options: `--concurrency N` (default 4; lower it if you hit rate limits), `--no-cache`,
+`--model <id>`.
 
 From Python:
 
@@ -75,13 +85,22 @@ for w in result.warnings:
     print("check:", w)
 ```
 
-## Choosing a model
+## Measuring accuracy
 
-`--model <id>` (or the `GEMINI_MODEL` environment variable) picks a different Gemini
-model. Free-tier models change over time; check the list at
-<https://aistudio.google.com/docs/pricing>. If you get a "model not found" error, the
-default has probably been retired; pick a current free model that accepts images
-and PDFs.
+Put invoices in a folder, each with a `<name>.expected.json` holding the correct
+values for the fields you want scored (see `samples/` for an example), then:
+
+```powershell
+.venv\Scripts\python -m evals.run_eval samples/
+```
+
+It prints which fields were wrong per invoice and accuracy per field. A set of 20–50
+real invoices gives a meaningful number.
+
+## Deploying
+
+See [DEPLOY.md](DEPLOY.md): Docker image, hosting on Render, required settings, and
+what to do before opening the site to the public.
 
 ## Tests
 
@@ -89,5 +108,15 @@ and PDFs.
 .venv\Scripts\python -m unittest -v
 ```
 
-The tests run offline: they cover file handling, the arithmetic checks, and the request
-shape (with a stubbed client), but not real model accuracy.
+Offline: file handling, arithmetic checks, caching, rate limiting, the web API (with a
+stubbed model), and request shape. Real model accuracy is measured by `evals/`.
+
+## Project layout
+
+```
+invoice_extractor/   core library + CLI (schema, extractor, cache, batch)
+web/                 FastAPI app and static front end
+evals/               accuracy evaluation
+samples/             a generated test invoice with its correct answers
+Dockerfile, DEPLOY.md
+```

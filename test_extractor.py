@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from PIL import Image
 
 from invoice_extractor import ExtractionError, Invoice, LineItem, Party, extract_invoice, validate
+from invoice_extractor.schema import DocumentReview, ModelOutput
 from google.genai import types
 
-from invoice_extractor.extractor import INVOICE_SCHEMA, MAX_INLINE_BYTES, build_part
+from invoice_extractor.extractor import OUTPUT_SCHEMA, MAX_INLINE_BYTES, build_part
 
 
 def make_invoice(**kw):
@@ -44,7 +45,7 @@ def fake_client(invoice, finish_reason=types.FinishReason.STOP, block_reason=Non
     resp = SimpleNamespace(
         prompt_feedback=SimpleNamespace(block_reason=block_reason),
         candidates=[SimpleNamespace(finish_reason=finish_reason)],
-        text=invoice.model_dump_json() if invoice else None,
+        text=ModelOutput(invoice=invoice, document_review=DocumentReview(concerns=[], verdict="no_concerns")).model_dump_json() if invoice else None,
         usage_metadata=SimpleNamespace(prompt_token_count=1000, candidates_token_count=200),
     )
     return SimpleNamespace(models=FakeModels(resp))
@@ -115,7 +116,7 @@ class ExtractTests(unittest.TestCase):
         kw = client.models.kwargs
         self.assertEqual(kw["model"], "gemini-3.5-flash-lite")
         self.assertEqual(kw["config"].response_mime_type, "application/json")
-        self.assertEqual(kw["config"].response_json_schema, INVOICE_SCHEMA)
+        self.assertEqual(kw["config"].response_json_schema, OUTPUT_SCHEMA)
         self.assertEqual(kw["contents"][0].inline_data.mime_type, "image/png")
         self.assertEqual(r.invoice, make_invoice())
         self.assertEqual(r.warnings, [])
@@ -137,8 +138,8 @@ class ExtractTests(unittest.TestCase):
 class SchemaTests(unittest.TestCase):
     def test_schema_is_flat(self):
         import json
-        self.assertNotIn("$ref", json.dumps(INVOICE_SCHEMA))
-        self.assertIn("properties", INVOICE_SCHEMA["properties"]["vendor"])
+        self.assertNotIn("$ref", json.dumps(OUTPUT_SCHEMA))
+        self.assertIn("properties", OUTPUT_SCHEMA["properties"]["invoice"]["properties"]["vendor"])
 
     def test_schema_has_required_top_level_fields(self):
         props = Invoice.model_json_schema()["properties"]

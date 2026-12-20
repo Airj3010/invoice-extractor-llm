@@ -1,5 +1,8 @@
 .env
 .venv/
 __pycache__/
+.cache/
+.data/
 results.json
 line_items.csv
+eval_report.json
