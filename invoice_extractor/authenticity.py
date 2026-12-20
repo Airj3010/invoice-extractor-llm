@@ -1,4 +1,4 @@
-"""Risk signals that an invoice may be AI-generated, edited or otherwise fabricated.
+"""Risk signals that an invoice or salary slip may be AI-generated, edited or fabricated.
 
 There is no reliable way to prove a document is AI-made, so this module never gives a
 yes/no verdict. It collects signals from three independent sources and turns them into
@@ -16,13 +16,13 @@ import datetime as dt
 import io
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Union
 
-from .schema import DocumentReview, Invoice
+from .schema import DocumentReview, Invoice, SalarySlip
 
 NOTE = (
-    "These are risk signals, not proof. Real invoices can trigger them and AI-made ones "
-    "can pass. Verify suspicious invoices with the sender through a contact you already trust."
+    "These are risk signals, not proof. Real documents can trigger them and AI-made ones "
+    "can pass. Verify suspicious documents with whoever issued them through a contact you already trust."
 )
 
 # Names of image/document generators that write themselves into file metadata.
@@ -163,29 +163,57 @@ def _date(s: Optional[str]) -> Optional[dt.date]:
         return None
 
 
-def consistency_signals(
-    invoice: Invoice, arithmetic_warnings: Iterable[str], today: Optional[dt.date] = None
-) -> List[Signal]:
-    today = today or dt.date.today()
+def _invoice_consistency(invoice: Invoice, today: dt.date) -> List[Signal]:
     signals: List[Signal] = []
-
     issued, due = _date(invoice.invoice_date), _date(invoice.due_date)
     if issued and issued > today + dt.timedelta(days=1):
         signals.append(Signal("consistency", "medium", f"Invoice is dated in the future ({issued})."))
     if issued and due and due < issued:
         signals.append(Signal("consistency", "medium",
                               f"Due date ({due}) is before the invoice date ({issued})."))
-
-    if list(arithmetic_warnings):
-        signals.append(Signal("consistency", "medium",
-                              "Amounts don't add up (see the arithmetic warnings)."))
-
     v = invoice.vendor
     if not any((v.address, v.tax_id, v.email, v.phone)):
         signals.append(Signal("consistency", "info",
                               "Vendor has no address, tax ID, email or phone on the invoice."))
     if not invoice.invoice_number:
         signals.append(Signal("consistency", "info", "No invoice number."))
+    return signals
+
+
+def _salary_consistency(slip: SalarySlip, today: dt.date) -> List[Signal]:
+    signals: List[Signal] = []
+    start, end, paid = _date(slip.pay_period_start), _date(slip.pay_period_end), _date(slip.pay_date)
+    if start and end and end < start:
+        signals.append(Signal("consistency", "medium",
+                              f"Pay period ends ({end}) before it starts ({start})."))
+    if paid and paid > today + dt.timedelta(days=1):
+        signals.append(Signal("consistency", "medium", f"Pay date is in the future ({paid})."))
+    if paid and start and paid < start - dt.timedelta(days=31):
+        signals.append(Signal("consistency", "medium",
+                              f"Pay date ({paid}) is more than a month before the pay period starts."))
+    if slip.net_pay is not None and slip.gross_pay is not None and slip.net_pay > slip.gross_pay + 0.01:
+        signals.append(Signal("consistency", "medium", "Net pay is higher than gross pay."))
+    if not (slip.employer.name and (slip.employer.address or slip.employer.registration_id)):
+        signals.append(Signal("consistency", "info",
+                              "Employer name, address or registration number is missing."))
+    if not slip.employee.name:
+        signals.append(Signal("consistency", "info", "No employee name."))
+    return signals
+
+
+def consistency_signals(
+    document: Union[Invoice, SalarySlip],
+    arithmetic_warnings: Iterable[str],
+    today: Optional[dt.date] = None,
+) -> List[Signal]:
+    today = today or dt.date.today()
+    if isinstance(document, SalarySlip):
+        signals = _salary_consistency(document, today)
+    else:
+        signals = _invoice_consistency(document, today)
+    if list(arithmetic_warnings):
+        signals.insert(0, Signal("consistency", "medium",
+                                 "Amounts don't add up (see the arithmetic warnings)."))
     return signals
 
 
@@ -209,7 +237,7 @@ def visual_signals(review: Optional[DocumentReview]) -> List[Signal]:
 
 def assess(
     data: bytes,
-    invoice: Invoice,
+    document: Union[Invoice, SalarySlip],
     review: Optional[DocumentReview],
     arithmetic_warnings: Iterable[str],
     today: Optional[dt.date] = None,
@@ -217,7 +245,7 @@ def assess(
     by_source = {
         "metadata": metadata_signals(data),
         "visual": visual_signals(review),
-        "consistency": consistency_signals(invoice, arithmetic_warnings, today),
+        "consistency": consistency_signals(document, arithmetic_warnings, today),
     }
     # An explicit AI marker in the file's metadata is high risk on its own. The model's
     # visual opinion and the consistency checks are weaker evidence, so each is capped:

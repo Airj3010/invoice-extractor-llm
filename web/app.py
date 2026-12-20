@@ -1,4 +1,4 @@
-"""Public web app: upload an invoice, get structured data back.
+"""Public web app: upload an invoice or salary slip, get structured data back.
 
 Run locally:  uvicorn web.app:app --reload
 """
@@ -22,6 +22,7 @@ from invoice_extractor.extractor import (
     ExtractionError,
     ExtractionResult,
     NetworkError,
+    UnsupportedDocumentError,
     UnsupportedFileError,
     extract_invoice_bytes_async,
     extracted_by,
@@ -175,12 +176,14 @@ def create_app(settings: Optional[Settings] = None, extractor: Optional[Extracto
                 result = await asyncio.wait_for(state.extract(data, name), settings.timeout_seconds)
         except UnsupportedFileError as e:
             raise HTTPException(415, str(e))
+        except UnsupportedDocumentError:
+            raise HTTPException(422, "This doesn't look like an invoice or a salary slip.")
         except NetworkError as e:
             log.error("Network error talking to Gemini: %s", e.__cause__ or e)
             raise HTTPException(503, "Couldn't reach the AI service. Try again in a moment.")
         except ExtractionError as e:
             log.warning("Extraction failed (%s, %d bytes): %s", mime, len(data), e)
-            raise HTTPException(422, "Couldn't read this document as an invoice.")
+            raise HTTPException(422, "Couldn't read this document. Try a clearer scan or photo.")
         except asyncio.TimeoutError:
             log.warning("Extraction timed out (%s, %d bytes)", mime, len(data))
             raise HTTPException(504, "Processing took too long. Try a smaller or clearer file.")
@@ -192,7 +195,9 @@ def create_app(settings: Optional[Settings] = None, extractor: Optional[Extracto
             log.exception("Unexpected error during extraction (%s, %d bytes)", mime, len(data))
             raise HTTPException(500, "Something went wrong on our side. Try again.")
 
-        state.store.put(key, result)
+        # Salary slips are personal data: never keep them on the server, even briefly.
+        if result.document_type != "salary_slip":
+            state.store.put(key, result)
         return _ok(name, result)
 
     return app
@@ -201,7 +206,9 @@ def create_app(settings: Optional[Settings] = None, extractor: Optional[Extracto
 def _ok(name: str, r: ExtractionResult) -> dict:
     return {
         "filename": name,
-        "invoice": r.invoice.model_dump(),
+        "document_type": r.document_type,
+        "invoice": r.invoice.model_dump() if r.invoice else None,
+        "salary_slip": r.salary_slip.model_dump() if r.salary_slip else None,
         "warnings": r.warnings,
         "authenticity": r.authenticity.to_dict() if r.authenticity else None,
         "extracted_by": extracted_by(r.model),

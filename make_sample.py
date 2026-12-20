@@ -104,3 +104,66 @@ meta = PngImagePlugin.PngInfo()
 meta.add_itxt("XML:com.adobe.xmp", XMP)
 img.save(out / "sample_invoice_ai_tagged.png", pnginfo=meta)
 print("Wrote samples/sample_invoice_ai_tagged.png (same invoice, metadata marks it as AI-generated)")
+
+
+# --------------------------------------------------------------------------- salary slip
+# A fictional payslip (made-up company and person) with its correct answers.
+EARNINGS = [("Basic salary", 4200.00), ("Housing allowance", 900.00), ("Overtime (12 h)", 345.00)]
+DEDUCTIONS = [("Income tax", 812.40), ("Pension contribution", 252.00), ("Health insurance", 120.00)]
+gross = round(sum(a for _, a in EARNINGS), 2)
+total_ded = round(sum(a for _, a in DEDUCTIONS), 2)
+net = round(gross - total_ded, 2)
+
+slip = Image.new("RGB", (1240, 1200), "white")
+d = ImageDraw.Draw(slip)
+d.text((80, 70), "Bluepeak Logistics Ltd", font=big, fill="#234d3a")
+d.text((80, 135), "Unit 4, Riverside Park, Leeds LS1 4AP  |  Company No. 09876543", font=small, fill="#333")
+d.text((860, 70), "PAYSLIP", font=big, fill="#234d3a")
+
+d.rectangle((80, 200, 1160, 330), outline="#bbb")
+rows = [("Employee", "Jordan Lee"), ("Employee ID", "E-10482"), ("Job title", "Warehouse Supervisor")]
+for i, (k, v) in enumerate(rows):
+    d.text((100, 215 + i * 36), f"{k}:", font=small, fill="#555")
+    d.text((280, 215 + i * 36), v, font=small, fill="#000")
+rows = [("Pay period", "01/11/2026 - 30/11/2026"), ("Pay date", "28/11/2026"), ("Currency", "USD")]
+for i, (k, v) in enumerate(rows):
+    d.text((640, 215 + i * 36), f"{k}:", font=small, fill="#555")
+    d.text((800, 215 + i * 36), v, font=small, fill="#000")
+
+def table(x, title, items, total_label, total):
+    y = 380
+    d.rectangle((x, y, x + 520, y + 46), fill="#234d3a")
+    d.text((x + 14, y + 10), title, font=med, fill="white")
+    d.text((x + 400, y + 10), "Amount", font=med, fill="white")
+    y += 64
+    for desc, amt in items:
+        d.text((x + 14, y), desc, font=small, fill="#000")
+        d.text((x + 400, y), f"{amt:,.2f}", font=small, fill="#000")
+        y += 44
+    d.line((x, y, x + 520, y), fill="#999")
+    d.text((x + 14, y + 12), total_label, font=med, fill="#000")
+    d.text((x + 400, y + 12), f"{total:,.2f}", font=med, fill="#000")
+
+table(80, "Earnings", EARNINGS, "Gross pay", gross)
+table(640, "Deductions", DEDUCTIONS, "Total deductions", total_ded)
+d.rectangle((640, 720, 1160, 790), fill="#e8f2ec")
+d.text((660, 740), "NET PAY", font=med, fill="#234d3a")
+d.text((1000, 740), f"{net:,.2f}", font=med, fill="#234d3a")
+d.text((80, 860), "This is a computer-generated payslip. Sample document for testing only.", font=small, fill="#666")
+
+slip.save(out / "sample_salary_slip.png")
+(out / "sample_salary_slip.expected.json").write_text(json.dumps({
+    "document_type": "salary_slip",
+    "employer": "Bluepeak Logistics Ltd",
+    "employee": {"name": "Jordan Lee", "employee_id": "E-10482"},
+    "pay_period_start": "2026-11-01",
+    "pay_period_end": "2026-11-30",
+    "pay_date": "2026-11-28",
+    "currency": "USD",
+    "earnings": [{"description": k, "amount": v} for k, v in EARNINGS],
+    "deductions": [{"description": k, "amount": v} for k, v in DEDUCTIONS],
+    "gross_pay": gross,
+    "total_deductions": total_ded,
+    "net_pay": net,
+}, indent=2))
+print(f"Wrote samples/sample_salary_slip.png (net pay ${net:,.2f})")

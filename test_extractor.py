@@ -45,7 +45,7 @@ def fake_client(invoice, finish_reason=types.FinishReason.STOP, block_reason=Non
     resp = SimpleNamespace(
         prompt_feedback=SimpleNamespace(block_reason=block_reason),
         candidates=[SimpleNamespace(finish_reason=finish_reason)],
-        text=ModelOutput(invoice=invoice, document_review=DocumentReview(concerns=[], verdict="no_concerns")).model_dump_json() if invoice else None,
+        text=ModelOutput(document_type="invoice", invoice=invoice, document_review=DocumentReview(concerns=[], verdict="no_concerns")).model_dump_json() if invoice else None,
         usage_metadata=SimpleNamespace(prompt_token_count=1000, candidates_token_count=200),
     )
     return SimpleNamespace(models=FakeModels(resp))
@@ -139,7 +139,10 @@ class SchemaTests(unittest.TestCase):
     def test_schema_is_flat(self):
         import json
         self.assertNotIn("$ref", json.dumps(OUTPUT_SCHEMA))
-        self.assertIn("properties", OUTPUT_SCHEMA["properties"]["invoice"]["properties"]["vendor"])
+        inv = next(o for o in OUTPUT_SCHEMA["properties"]["invoice"]["anyOf"] if o.get("type") == "object")
+        self.assertIn("properties", inv["properties"]["vendor"])
+        self.assertEqual(OUTPUT_SCHEMA["properties"]["document_type"]["enum"],
+                         ["invoice", "salary_slip", "other"])
 
     def test_schema_has_required_top_level_fields(self):
         props = Invoice.model_json_schema()["properties"]

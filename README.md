@@ -1,8 +1,9 @@
-# Invoice extractor (Google Gemini vision)
+# Invoice & salary slip extractor (Google Gemini vision)
 
-Turns invoice images and PDFs into validated, structured data using Google Gemini's
-vision model (`gemini-3.5-flash-lite` by default). Use it as a **website** (upload
-invoices, download CSV/JSON) or as a **command-line tool** for folders of invoices.
+Turns **invoices and salary slips** (images or PDFs) into validated, structured data using
+Google Gemini's vision model (`gemini-3.5-flash-lite` by default). The document type is
+detected automatically. Use it as a **website** (upload files, download CSV/JSON) or as a
+**command-line tool** for whole folders.
 
 ```
 upload / folder ──► file-type check ──► cache lookup ──► Gemini (vision + JSON schema)
@@ -13,10 +14,16 @@ upload / folder ──► file-type check ──► cache lookup ──► Gemin
 
 ## Features
 
+- **Two document types** – invoices (vendor, customer, line items, tax, total) and salary
+  slips (employer, employee, pay period, earnings, deductions, gross and net pay). Anything
+  else is rejected with a clear message. National ID and bank account numbers on payslips
+  are deliberately never extracted, and the website never caches salary slip results.
+
 - **Structured output** – Gemini must reply in the JSON schema from
   `invoice_extractor/schema.py`; replies are validated into a typed `Invoice`.
-- **Arithmetic checks** – flags line items that don't add up, a subtotal that doesn't
-  match the items, or a total that doesn't match subtotal + tax + shipping − discount.
+- **Arithmetic checks** – invoices: line items vs. subtotal, and subtotal + tax + shipping
+  − discount vs. total. Salary slips: earnings vs. gross pay, deductions vs. total
+  deductions, and gross − deductions vs. net pay.
 - **Fake / AI-made invoice check** – every result gets a risk level (low / needs review /
   high) built from three independent signals: the file's metadata (IPTC "AI-generated"
   markers, C2PA Content Credentials, AI generator names in PDF/EXIF/PNG/XMP fields), facts

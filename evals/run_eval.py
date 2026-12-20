@@ -1,6 +1,6 @@
-"""Measure extraction accuracy against invoices with known correct answers.
+"""Measure extraction accuracy against invoices and salary slips with known answers.
 
-For every invoice file in the folder (PDF/PNG/JPG/...), put the correct answers next
+For every document in the folder (PDF/PNG/JPG/...), put the correct answers next
 to it as `<same name>.expected.json`. Only the fields you list are scored, e.g.:
 
     {
@@ -30,8 +30,13 @@ from typing import Any, Dict, List, Tuple
 
 from invoice_extractor.batch import extract_many
 from invoice_extractor.cache import ResultStore
-from invoice_extractor.extractor import SUPPORTED_EXTENSIONS, ExtractionError, default_model, make_client
-from invoice_extractor.schema import Invoice
+from invoice_extractor.extractor import (
+    SUPPORTED_EXTENSIONS,
+    ExtractionError,
+    ExtractionResult,
+    default_model,
+    make_client,
+)
 
 MONEY_TOLERANCE = 0.011
 
@@ -48,25 +53,37 @@ def same(expected: Any, actual: Any) -> bool:
     return norm_text(expected) == norm_text(actual)
 
 
-def score_case(expected: Dict[str, Any], inv: Invoice) -> List[Tuple[str, bool, Any, Any]]:
-    """Returns (field, correct, expected, actual) for every field in `expected`."""
-    got = inv.model_dump()
+PARTY_KEYS = ("vendor", "customer", "employer", "employee")
+LIST_KEYS = ("line_items", "earnings", "deductions")
+
+
+def score_case(expected: Dict[str, Any], result: ExtractionResult) -> List[Tuple[str, bool, Any, Any]]:
+    """Returns (field, correct, expected, actual) for every field in `expected`.
+
+    `document_type` is optional in the expected file and defaults to "invoice". Party
+    fields (vendor, customer, employer, employee) may be given as a plain name string.
+    """
+    got = result.document.model_dump() if result.document else {}
     checks: List[Tuple[str, bool, Any, Any]] = []
+    exp_type = expected.get("document_type", "invoice")
+    checks.append(("document_type", exp_type == result.document_type, exp_type, result.document_type))
 
     for key, exp in expected.items():
-        if key in ("vendor", "customer"):
+        if key == "document_type":
+            continue
+        if key in PARTY_KEYS:
             exp_party = exp if isinstance(exp, dict) else {"name": exp}
             for sub, sub_exp in exp_party.items():
                 act = (got.get(key) or {}).get(sub)
                 checks.append((f"{key}.{sub}", same(sub_exp, act), sub_exp, act))
-        elif key == "line_items":
-            act_items = got.get("line_items") or []
-            checks.append(("line_items.count", len(exp) == len(act_items), len(exp), len(act_items)))
+        elif key in LIST_KEYS:
+            act_items = got.get(key) or []
+            checks.append((f"{key}.count", len(exp) == len(act_items), len(exp), len(act_items)))
             for i, exp_item in enumerate(exp):
                 act_item = act_items[i] if i < len(act_items) else {}
                 for sub, sub_exp in exp_item.items():
                     act = act_item.get(sub)
-                    checks.append((f"line_items.{sub}", same(sub_exp, act), sub_exp, act))
+                    checks.append((f"{key}.{sub}", same(sub_exp, act), sub_exp, act))
         else:
             act = got.get(key)
             checks.append((key, same(exp, act), exp, act))
@@ -120,7 +137,7 @@ def main(argv=None) -> int:
             print(f"FAIL   {file.name}: {outcome.error}")
             report.append({"file": file.name, "error": outcome.error})
             continue
-        checks = score_case(expected, outcome.result.invoice)
+        checks = score_case(expected, outcome.result)
         for name, ok, _, _ in checks:
             per_field[name][0] += ok
             per_field[name][1] += 1
@@ -138,7 +155,7 @@ def main(argv=None) -> int:
     print("\nField accuracy")
     for name, (c, t) in sorted(per_field.items()):
         print(f"  {name:<24} {c:>4}/{t:<4} {c / t:6.1%}")
-    print(f"\nInvoices fully correct: {perfect}/{len(cases)}"
+    print(f"\nDocuments fully correct: {perfect}/{len(cases)}"
           + (f"  (failed to process: {failed})" if failed else ""))
     if total:
         print(f"Overall field accuracy: {total_ok}/{total} = {total_ok / total:.1%}")

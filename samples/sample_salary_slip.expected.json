@@ -1,0 +1,43 @@
+{
+  "document_type": "salary_slip",
+  "employer": "Bluepeak Logistics Ltd",
+  "employee": {
+    "name": "Jordan Lee",
+    "employee_id": "E-10482"
+  },
+  "pay_period_start": "2026-11-01",
+  "pay_period_end": "2026-11-30",
+  "pay_date": "2026-11-28",
+  "currency": "USD",
+  "earnings": [
+    {
+      "description": "Basic salary",
+      "amount": 4200.0
+    },
+    {
+      "description": "Housing allowance",
+      "amount": 900.0
+    },
+    {
+      "description": "Overtime (12 h)",
+      "amount": 345.0
+    }
+  ],
+  "deductions": [
+    {
+      "description": "Income tax",
+      "amount": 812.4
+    },
+    {
+      "description": "Pension contribution",
+      "amount": 252.0
+    },
+    {
+      "description": "Health insurance",
+      "amount": 120.0
+    }
+  ],
+  "gross_pay": 5445.0,
+  "total_deductions": 1184.4,
+  "net_pay": 4260.6
+}

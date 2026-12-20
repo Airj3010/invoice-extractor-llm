@@ -3,27 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Invoice Extractor</title>
-  <meta name="description" content="Turn invoice PDFs and photos into structured data.">
+  <title>Document Extractor: invoices &amp; salary slips</title>
+  <meta name="description" content="Turn invoices and salary slips into structured data.">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <main>
     <header>
-      <h1>Invoice Extractor</h1>
-      <p class="lede">Drop invoice PDFs or photos. Get the vendor, dates, line items and totals as a table you can download.</p>
+      <h1>Invoice &amp; Salary Slip Extractor</h1>
+      <p class="lede">Drop invoices or salary slips (PDF or photo). Get the amounts, dates and line items as a table you can download.</p>
     </header>
 
     <label id="drop" class="drop" for="file-input" tabindex="0">
       <input id="file-input" type="file" multiple hidden>
-      <span class="drop-title">Drop invoices here or <u>choose files</u></span>
+      <span class="drop-title">Drop files here or <u>choose files</u></span>
       <span class="drop-hint" id="drop-hint">PDF, PNG, JPG, WEBP or HEIC</span>
     </label>
 
     <p class="privacy" id="privacy">
       Files are sent to Google Gemini to be read and are not stored on this site.
-      Don't upload documents you aren't allowed to share.
+      Salary slips contain personal data: only upload your own, or ones you're allowed to share.
     </p>
 
     <div class="toolbar" id="toolbar" hidden>
@@ -37,7 +37,7 @@
     <section id="results" class="results" aria-live="polite"></section>
   </main>
   <footer>
-    All results are extracted by AI and can be wrong. Check totals before you rely on them.
+    All results are extracted by AI and can be wrong. Check amounts before you rely on them.
     <span class="pill warn">Check</span> means the amounts don't add up.
     <span class="pill err">Possible fake</span> means the file shows signs of being AI-generated
     or edited. These are warning signs, not proof.

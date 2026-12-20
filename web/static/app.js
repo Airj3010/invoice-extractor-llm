@@ -48,6 +48,7 @@ function renderCard(item) {
   head.append(el("span", { class: "card-name", title: file.name }, file.name));
   if (status === "error") head.append(el("span", { class: "pill err" }, "Failed"));
   if (status === "done") {
+    head.append(el("span", { class: "pill" }, item.data.document_type === "salary_slip" ? "Salary slip" : "Invoice"));
     const risk = item.data.authenticity?.risk;
     if (risk === "high") head.append(el("span", { class: "pill err" }, "Possible fake"));
     else if (risk === "review") head.append(el("span", { class: "pill warn" }, "Review authenticity"));
@@ -56,7 +57,7 @@ function renderCard(item) {
   }
   card.append(head);
 
-  if (status === "working") card.append(el("div", { class: "card-msg" }, "Reading the invoice…"));
+  if (status === "working") card.append(el("div", { class: "card-msg" }, "Reading the document…"));
   if (status === "error") {
     card.append(el("div", { class: "card-msg" }, item.error));
     if (item.retryable) {
@@ -73,19 +74,8 @@ function renderCard(item) {
   }
   if (status !== "done") return;
 
-  const inv = item.data.invoice;
-  const field = (label, value, cls = "") =>
-    el("div", { class: "field " + cls }, el("dt", {}, label), el("dd", {}, value ?? "—"));
-  card.append(
-    el("dl", { class: "fields" },
-      field("Vendor", inv.vendor?.name),
-      field("Invoice #", inv.invoice_number),
-      field("Date", inv.invoice_date),
-      field("Due", inv.due_date),
-      field("Customer", inv.customer?.name),
-      field("Total", money(inv.total, inv.currency), "total"),
-    ),
-  );
+  const isSlip = item.data.document_type === "salary_slip";
+  card.append(isSlip ? salaryFields(item.data.salary_slip) : invoiceFields(item.data.invoice));
 
   if (item.data.warnings.length) {
     card.append(el("ul", { class: "warnings" }, ...item.data.warnings.map((w) => el("li", {}, w))));
@@ -94,41 +84,83 @@ function renderCard(item) {
   const auth = item.data.authenticity;
   if (auth) card.append(renderAuthenticity(auth));
 
-  const by = item.data.extracted_by;
-  if (by) {
+  if (item.data.extracted_by) {
     card.append(el("p", { class: "ai-label" },
       el("span", { class: "ai-chip" }, "AI"),
-      " Extracted by AI. Check values against the original invoice."));
+      " Extracted by AI. Check values against the original document."));
   }
 
-  const rows = inv.line_items.map((li) =>
-    el("tr", {},
-      el("td", {}, li.description),
-      el("td", { class: "num" }, num(li.quantity)),
-      el("td", { class: "num" }, li.unit_price == null ? "" : money(li.unit_price, inv.currency)),
-      el("td", { class: "num" }, li.amount == null ? "" : money(li.amount, inv.currency)),
-    ));
+  card.append(isSlip ? salaryDetails(item.data.salary_slip) : invoiceDetails(item.data.invoice));
+}
+
+const field = (label, value, cls = "") =>
+  el("div", { class: "field " + cls }, el("dt", {}, label), el("dd", {}, value ?? "—"));
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function amountTable(headers, rows, footer = []) {
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ...headers.map(([h, cls]) => el("th", cls ? { class: cls } : {}, h)))),
+    el("tbody", {}, ...rows, ...footer));
+}
+
+function invoiceFields(inv) {
+  return el("dl", { class: "fields" },
+    field("Vendor", inv.vendor?.name),
+    field("Invoice #", inv.invoice_number),
+    field("Date", inv.invoice_date),
+    field("Due", inv.due_date),
+    field("Customer", inv.customer?.name),
+    field("Total", money(inv.total, inv.currency), "total"),
+  );
+}
+
+function invoiceDetails(inv) {
+  const rows = inv.line_items.map((li) => el("tr", {},
+    el("td", {}, li.description),
+    el("td", { class: "num" }, num(li.quantity)),
+    el("td", { class: "num" }, li.unit_price == null ? "" : money(li.unit_price, inv.currency)),
+    el("td", { class: "num" }, li.amount == null ? "" : money(li.amount, inv.currency))));
   const totals = [["Subtotal", inv.subtotal], ["Discount", inv.discount], ["Shipping", inv.shipping], ["Tax", inv.tax]]
     .filter(([, v]) => v != null)
     .map(([k, v]) => el("tr", {}, el("td", { colspan: "3", class: "num" }, k), el("td", { class: "num" }, money(v, inv.currency))));
+  return el("details", {},
+    el("summary", {}, plural(inv.line_items.length, "line item")),
+    amountTable([["Description"], ["Qty", "num"], ["Unit price", "num"], ["Amount", "num"]], rows, totals),
+    inv.notes ? el("p", { class: "card-msg" }, "Notes: " + inv.notes) : null,
+  );
+}
 
-  card.append(
-    el("details", {},
-      el("summary", {}, `${inv.line_items.length} line item${inv.line_items.length === 1 ? "" : "s"}`),
-      el("table", {},
-        el("thead", {}, el("tr", {},
-          el("th", {}, "Description"), el("th", { class: "num" }, "Qty"),
-          el("th", { class: "num" }, "Unit price"), el("th", { class: "num" }, "Amount"))),
-        el("tbody", {}, ...rows, ...totals),
-      ),
-      inv.notes ? el("p", { class: "card-msg" }, "Notes: " + inv.notes) : null,
-    ),
+function salaryFields(s) {
+  const period = s.pay_period_start || s.pay_period_end
+    ? `${s.pay_period_start ?? "?"} – ${s.pay_period_end ?? "?"}` : null;
+  return el("dl", { class: "fields" },
+    field("Employer", s.employer?.name),
+    field("Employee", s.employee?.name),
+    field("Pay period", period),
+    field("Paid on", s.pay_date),
+    field("Gross pay", money(s.gross_pay, s.currency)),
+    field("Deductions", money(s.total_deductions, s.currency)),
+    field("Net pay", money(s.net_pay, s.currency), "total"),
+  );
+}
+
+function salaryDetails(s) {
+  const rows = (items) => items.map((it) =>
+    el("tr", {}, el("td", {}, it.description), el("td", { class: "num" }, money(it.amount, s.currency))));
+  const total = (label, v) => v == null ? [] :
+    [el("tr", { class: "subtotal" }, el("td", { class: "num" }, label), el("td", { class: "num" }, money(v, s.currency)))];
+  return el("details", {},
+    el("summary", {}, `${plural(s.earnings.length, "earning")}, ${plural(s.deductions.length, "deduction")}`),
+    amountTable([["Earnings"], ["Amount", "num"]], rows(s.earnings), total("Gross pay", s.gross_pay)),
+    amountTable([["Deductions"], ["Amount", "num"]], rows(s.deductions), total("Total deductions", s.total_deductions)),
+    s.notes ? el("p", { class: "card-msg" }, "Notes: " + s.notes) : null,
   );
 }
 
 const RISK_TEXT = {
-  high: ["err", "Possible fake or AI-made invoice", "Strong signs this document was generated or altered. Confirm it with the sender through a contact you already trust before paying."],
-  review: ["warn", "Authenticity: needs a look", "Some signs don't fit a normal invoice. Worth a second look before paying."],
+  high: ["err", "Possible fake or AI-made document", "Strong signs this document was generated or altered. Confirm it with whoever issued it, through a contact you already trust, before relying on it."],
+  review: ["warn", "Authenticity: needs a look", "Some things don't fit a normal document. Worth a second look before relying on it."],
   low: ["ok", "Authenticity: no warning signs", "No signs of AI generation or editing were found."],
 };
 
@@ -242,18 +274,35 @@ function csvCell(v) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// Same columns as invoice_extractor/rows.py: one row per invoice line / earning / deduction.
+const CSV_COLUMNS = ["file", "document_type", "issuer", "recipient", "reference", "date", "period",
+  "currency", "line_type", "description", "quantity", "unit_price", "amount",
+  "document_total", "authenticity_risk", "extracted_by"];
+
+function csvRows(it) {
+  const d = it.data, risk = d.authenticity?.risk ?? "";
+  if (d.document_type === "salary_slip") {
+    const s = d.salary_slip;
+    const period = s.pay_period_start || s.pay_period_end ? `${s.pay_period_start ?? ""} to ${s.pay_period_end ?? ""}` : "";
+    const base = [it.file.name, "salary_slip", s.employer?.name, s.employee?.name, s.employee?.employee_id,
+      s.pay_date, period, s.currency];
+    return [
+      ...s.earnings.map((e) => [...base, "earning", e.description, null, null, e.amount, s.net_pay, risk, "AI"]),
+      ...s.deductions.map((e) => [...base, "deduction", e.description, null, null, e.amount, s.net_pay, risk, "AI"]),
+    ];
+  }
+  const inv = d.invoice;
+  const base = [it.file.name, "invoice", inv.vendor?.name, inv.customer?.name, inv.invoice_number,
+    inv.invoice_date, "", inv.currency];
+  return inv.line_items.map((li) =>
+    [...base, "item", li.description, li.quantity, li.unit_price, li.amount, inv.total, risk, "AI"]);
+}
+
 function toCSV() {
-  const header = ["file", "invoice_number", "vendor", "invoice_date", "due_date", "currency",
-    "description", "quantity", "unit_price", "amount", "invoice_total", "authenticity_risk", "extracted_by"];
-  const lines = [header.join(",")];
+  const lines = [CSV_COLUMNS.join(",")];
   for (const it of items) {
     if (it.status !== "done") continue;
-    const inv = it.data.invoice;
-    for (const li of inv.line_items) {
-      lines.push([it.file.name, inv.invoice_number, inv.vendor?.name, inv.invoice_date, inv.due_date,
-        inv.currency, li.description, li.quantity, li.unit_price, li.amount, inv.total,
-        it.data.authenticity?.risk ?? "", "AI"].map(csvCell).join(","));
-    }
+    for (const row of csvRows(it)) lines.push(row.map(csvCell).join(","));
   }
   return lines.join("\r\n");
 }
@@ -261,10 +310,11 @@ function toCSV() {
 function toJSON() {
   const done = items.filter((i) => i.status === "done");
   return JSON.stringify({
-    notice: done[0]?.data.extracted_by?.notice ?? "Extracted automatically by an AI model. Check values against the original invoice.",
+    notice: done[0]?.data.extracted_by?.notice ?? "Extracted automatically by an AI model. Check values against the original document.",
     results: done.map((i) => ({
       file: i.file.name,
-      invoice: i.data.invoice,
+      document_type: i.data.document_type,
+      [i.data.document_type]: i.data.document_type === "salary_slip" ? i.data.salary_slip : i.data.invoice,
       warnings: i.data.warnings,
       authenticity: i.data.authenticity,
       extracted_by: i.data.extracted_by,
@@ -286,8 +336,9 @@ async function init() {
   if (config.cache_ttl_hours > 0) {
     $("privacy").textContent =
       `Files are sent to Google Gemini to be read and are not stored on this site. ` +
-      `Extracted results are kept for ${config.cache_ttl_hours} hours so re-uploads are instant. ` +
-      `Don't upload documents you aren't allowed to share.`;
+      `Invoice results are kept for ${config.cache_ttl_hours} hours so re-uploads are instant; ` +
+      `salary slip results are never kept. ` +
+      `Salary slips contain personal data: only upload your own, or ones you're allowed to share.`;
   }
 
   input.addEventListener("change", () => { addFiles(input.files); input.value = ""; });
@@ -305,8 +356,8 @@ async function init() {
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
 
-  $("dl-csv").addEventListener("click", () => download("invoices.csv", toCSV(), "text/csv"));
-  $("dl-json").addEventListener("click", () => download("invoices.json", toJSON(), "application/json"));
+  $("dl-csv").addEventListener("click", () => download("documents.csv", toCSV(), "text/csv"));
+  $("dl-json").addEventListener("click", () => download("documents.json", toJSON(), "application/json"));
   $("clear").addEventListener("click", () => {
     queue = [];
     items.length = 0;

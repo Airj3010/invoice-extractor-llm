@@ -139,7 +139,7 @@ class FakeAioModels:
         return SimpleNamespace(
             prompt_feedback=None,
             candidates=[SimpleNamespace(finish_reason=types.FinishReason.STOP)],
-            text=ModelOutput(invoice=sample_invoice(), document_review=DocumentReview(concerns=[], verdict="no_concerns")).model_dump_json(),
+            text=ModelOutput(document_type="invoice", invoice=sample_invoice(), document_review=DocumentReview(concerns=[], verdict="no_concerns")).model_dump_json(),
             usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=5),
         )
 
@@ -226,7 +226,7 @@ class EvalScoringTests(unittest.TestCase):
             "currency": "EUR",                 # wrong
             "line_items": [{"description": "Widget", "amount": 10}],
         }
-        checks = {name: ok for name, ok, _, _ in score_case(expected, sample_invoice())}
+        checks = {name: ok for name, ok, _, _ in score_case(expected, sample_result())}
         self.assertTrue(checks["invoice_number"])
         self.assertTrue(checks["vendor.name"])
         self.assertTrue(checks["total"])
@@ -276,7 +276,7 @@ class WebTests(unittest.TestCase):
         with self.make() as c:
             r = c.get("/")
             self.assertEqual(r.status_code, 200)
-            self.assertIn("Invoice Extractor", r.text)
+            self.assertIn("Salary Slip Extractor", r.text)
             self.assertIn("frame-ancestors 'none'", r.headers["content-security-policy"])
             self.assertEqual(r.headers["x-content-type-options"], "nosniff")
             self.assertEqual(c.get("/static/app.js").status_code, 200)

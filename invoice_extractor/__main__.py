@@ -1,4 +1,6 @@
-"""CLI: python -m invoice_extractor <files or folders> [--out results.json] [--csv items.csv]"""
+"""CLI: python -m invoice_extractor <files or folders> [--out results.json] [--csv lines.csv]
+
+Reads invoices and salary slips (PDF, PNG, JPG, WEBP, HEIC)."""
 
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ from pathlib import Path
 
 from .batch import FileOutcome, extract_many
 from .cache import ResultStore
+from .rows import CSV_COLUMNS, csv_rows, summary_line
 from .extractor import (
     AI_NOTICE,
     SUPPORTED_EXTENSIONS,
@@ -48,12 +51,7 @@ def report(o: FileOutcome) -> None:
             if sig.severity != "info":
                 print(f"     - {sig.message}", file=sys.stderr)
     src = "cache" if r.cached else f"tokens {r.input_tokens}/{r.output_tokens}"
-    print(
-        f"   {r.invoice.invoice_number} | {r.invoice.vendor.name} | "
-        f"{r.invoice.total} {r.invoice.currency or ''} | "
-        f"{len(r.invoice.line_items)} items | {src}",
-        file=sys.stderr,
-    )
+    print(f"   {summary_line(r)} | {src}", file=sys.stderr)
 
 
 def safe_cell(v):
@@ -66,26 +64,18 @@ def safe_cell(v):
 def write_csv(path: str, outcomes: list[FileOutcome]) -> None:
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "invoice_number", "vendor", "invoice_date", "currency",
-                    "description", "quantity", "unit_price", "amount",
-                    "authenticity_risk", "extracted_by"])
+        w.writerow(CSV_COLUMNS)
         for o in outcomes:
-            if not o.result:
-                continue
-            inv = o.result.invoice
-            for li in inv.line_items:
-                w.writerow([safe_cell(v) for v in (
-                    str(o.path), inv.invoice_number, inv.vendor.name, inv.invoice_date,
-                    inv.currency, li.description, li.quantity, li.unit_price, li.amount,
-                    o.result.authenticity.risk if o.result.authenticity else "",
-                    "AI")])
+            if o.result:
+                for row in csv_rows(str(o.path), o.result):
+                    w.writerow([safe_cell(v) for v in row])
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="invoice_extractor", description=__doc__)
-    ap.add_argument("inputs", nargs="+", help="Invoice files (PDF/PNG/JPG/...) or folders")
+    ap.add_argument("inputs", nargs="+", help="Invoice or salary slip files (PDF/PNG/JPG/...) or folders")
     ap.add_argument("--out", help="Write all results to this JSON file")
-    ap.add_argument("--csv", help="Write a flat line-item CSV to this file")
+    ap.add_argument("--csv", help="Write a CSV with one row per line item / earning / deduction")
     ap.add_argument("--model", default=default_model(), help="Gemini model ID")
     ap.add_argument("--concurrency", type=int, default=4,
                     help="Invoices processed in parallel (lower it if you hit rate limits)")
@@ -116,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
 
     results = [
         {"file": str(o.path), "error": o.error} if o.error else
-        {"file": str(o.path), "invoice": o.result.invoice.model_dump(),
+        {"file": str(o.path), "document_type": o.result.document_type,
+         o.result.document_type: o.result.document.model_dump(),
          "warnings": o.result.warnings,
          "authenticity": o.result.authenticity.to_dict() if o.result.authenticity else None,
          "extracted_by": extracted_by(o.result.model)}
